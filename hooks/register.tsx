@@ -431,6 +431,7 @@ export const register: Register = on => {
           <Box flexGrow={1} />
           <Link href={href} label="open in browser ↗" />
           <Button
+            key="openpane"
             plain
             onPress={() =>
               $.ui.open({ id: PANE, title: 'ccr-route', focus: true })
@@ -438,7 +439,11 @@ export const register: Register = on => {
           >
             <Text color="suggestion">open pane</Text>
           </Button>
-          <Button plain onPress={() => update($, isHiddenAtom, () => true)}>
+          <Button
+            key="hide"
+            plain
+            onPress={() => update($, isHiddenAtom, () => true)}
+          >
             <Text dimColor>hide</Text>
           </Button>
         </Box>
@@ -487,7 +492,11 @@ export const register: Register = on => {
               onInput={v => update($, keyDraftAtom, () => v)}
               onSubmit={() => saveKey($)}
             />
-            <Button variant="primary" onPress={() => saveKey($)}>
+            <Button
+              key="savekey"
+              variant="primary"
+              onPress={() => saveKey($)}
+            >
               Save
             </Button>
           </Box>
@@ -555,6 +564,7 @@ export const register: Register = on => {
                 onSubmit={() => send($, true)}
               />
               <Button
+                key="sendbtn"
                 variant="primary"
                 onPress={() => send($, true)}
                 dimColor={!canSend}
@@ -563,16 +573,20 @@ export const register: Register = on => {
               </Button>
             </Box>
             <Box flexDirection="row" gap={2}>
-              <Button plain onPress={() => openChat($, null, false)}>
+              <Button
+                key="newchat"
+                plain
+                onPress={() => openChat($, null, false)}
+              >
                 <Text color="suggestion">+ new chat</Text>
               </Button>
               {currentId && (
-                <Button plain onPress={() => stopCurrent($)}>
+                <Button key="stop" plain onPress={() => stopCurrent($)}>
                   <Text color="warning">stop reply</Text>
                 </Button>
               )}
               <Box flexGrow={1} />
-              <Button plain onPress={() => forgetKey($)}>
+              <Button key="forget" plain onPress={() => forgetKey($)}>
                 <Text dimColor>forget key</Text>
               </Button>
             </Box>
