@@ -1,0 +1,5 @@
+{
+  "name": "ccr-route-bar",
+  "owner": { "name": "rodrigoniebla-cyber" },
+  "plugins": [{ "name": "ccr-route-bar", "source": "./" }]
+}
