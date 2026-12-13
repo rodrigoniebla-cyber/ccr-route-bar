@@ -1,7 +1,7 @@
 {
   "name": "ccr-route-bar",
-  "version": "0.1.0",
-  "description": "A compact cell beside the prompt and a full in-app chat pane for the ccr-route router — status, models, shared chats, and a composer, all without leaving Claude Code.",
+  "version": "0.2.0",
+  "description": "A rich card above the prompt for the ccr-route router — status, shared chats with live reply indicators, model picker, and an inline composer. Open the full pane with /ccr-chat.",
   "author": { "name": "rodrigoniebla" },
   "homepage": "https://github.com/rodrigoniebla-cyber/ccr-route-bar",
   "license": "MIT",

@@ -45,6 +45,7 @@ declare module 'claude-code' {
       model: string
       draft: string
       keyDraft: string
+      isHidden: boolean
     }
   }
 }

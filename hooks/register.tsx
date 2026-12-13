@@ -13,6 +13,7 @@ const POLL_MS = 3000
 const POLL_BUSY_MS = 1000
 const PROBE_TIMEOUT_MS = 1500
 const SEND_TIMEOUT_MS = 30000
+const BAND_CHATS = 4
 
 const EMPTY_STATUS: Status = {
   routerUp: false,
@@ -58,6 +59,10 @@ const keyDraftAtom = atom(
   { plugin: 'ccr-route-bar', key: 'keyDraft' } as const,
   '',
 )
+const isHiddenAtom = atom(
+  { plugin: 'ccr-route-bar', key: 'isHidden' } as const,
+  false,
+)
 
 type Json = unknown
 
@@ -89,17 +94,16 @@ type Api = {
 }
 
 function api($: EngineInterface, t: string, timeoutMs = PROBE_TIMEOUT_MS): Api {
-  const base = CHAT
   return {
     async get(path) {
-      const res = await $.http.fetch(`${base}${path}`, {
+      const res = await $.http.fetch(`${CHAT}${path}`, {
         headers: { 'X-Token': t },
         timeoutMs,
       })
       return { ok: res.ok, status: res.status, body: parse(res.text) }
     },
     async post(path, body) {
-      const res = await $.http.fetch(`${base}${path}`, {
+      const res = await $.http.fetch(`${CHAT}${path}`, {
         method: 'POST',
         headers: {
           'X-Token': t,
@@ -281,7 +285,10 @@ async function loop($: EngineInterface): Promise<void> {
   }
 }
 
-async function send($: EngineInterface): Promise<void> {
+async function send(
+  $: EngineInterface,
+  openPane = false,
+): Promise<void> {
   const t = await read($, token)
   if (!t) return
   const prompt = (await read($, draftAtom)) ?? ''
@@ -303,6 +310,7 @@ async function send($: EngineInterface): Promise<void> {
     if (typeof b?.id === 'string') {
       await update($, currentIdAtom, () => b.id as string)
     }
+    if (openPane) void $.ui.open({ id: PANE, title: 'ccr-route' })
     void poll($)
   } else {
     await update(
@@ -349,56 +357,22 @@ async function forgetKey($: EngineInterface): Promise<void> {
 async function openChat(
   $: EngineInterface,
   id: string | null,
+  openPane = true,
 ): Promise<void> {
   await update($, currentIdAtom, () => id)
   await update($, currentAtom, () => null)
+  if (openPane) void $.ui.open({ id: PANE, title: 'ccr-route' })
   if (id) void poll($)
 }
 
-type Part = { key: string; text: string; dim?: boolean; color?: string }
-
-function cellParts(s: Status): Part[] {
-  const parts: Part[] = []
-  if (!s.routerUp) {
-    parts.push({ key: 'main', text: 'ccr-route down' })
-    return parts
-  }
-  parts.push({ key: 'name', text: 'ccr-route' })
-  if (!s.uiOk) {
-    parts.push({ key: 'ui', text: 'chat page down', color: 'warning' })
-    return parts
-  }
-  if (!s.hasKey) {
-    parts.push({ key: 'key', text: 'no key', color: 'warning' })
-  } else if (s.models > 0) {
-    parts.push({
-      key: 'models',
-      text: `${s.models} model${s.models === 1 ? '' : 's'}`,
-      dim: true,
-    })
-  }
-  if (s.busy > 0) {
-    parts.push({ key: 'busy', text: `${s.busy} replying`, color: 'claude' })
-  } else if (s.total > 0) {
-    parts.push({
-      key: 'total',
-      text: `${s.total} chat${s.total === 1 ? '' : 's'}`,
-      dim: true,
-    })
-  }
-  return parts
-}
-
-function fitParts(parts: Part[], cols: number): Part[] {
-  const kept: Part[] = []
-  let used = 2
-  for (const p of parts) {
-    const w = p.text.length + 3
-    if (used + w > cols) break
-    kept.push(p)
-    used += w
-  }
-  return kept
+function statusLine(s: Status): { color: string; parts: string[] } {
+  const color = s.routerUp ? (s.uiOk ? 'success' : 'warning') : 'error'
+  const parts: string[] = []
+  parts.push(s.routerUp ? 'router up' : 'router down')
+  if (s.uiOk && s.hasKey) parts.push(`${s.models} models`)
+  if (s.total > 0) parts.push(`${s.total} chat${s.total === 1 ? '' : 's'}`)
+  if (s.busy > 0) parts.push(`${s.busy} replying`)
+  return { color, parts }
 }
 
 export const register: Register = on => {
@@ -416,67 +390,61 @@ export const register: Register = on => {
     return { text: 'ccr-route pane opened.' }
   })
 
-  on('ui.render', { component: 'BesidePrompt' }, async ($, e, next) => {
-    const cols = e.props.maxColumns
-    if (cols < 3) return next(e)
-    const s = (await read($, status)) ?? EMPTY_STATUS
-    const { Box, Text } = $.ui.resolve(e)
-    const parts = fitParts(cellParts(s), cols)
-    const dotColor = s.routerUp ? (s.uiOk ? 'success' : 'warning') : 'error'
-    return (
-      <Box gap={1}>
-        <Text color={dotColor}>●</Text>
-        {parts.map(p => (
-          <Text
-            key={p.key}
-            color={p.color as never}
-            dimColor={!p.color && p.dim}
-          >
-            {p.text}
-          </Text>
-        ))}
-      </Box>
-    )
-  })
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    if (e.props.hasSurvey) return next(e)
+    if (await read($, isHiddenAtom)) return next(e)
 
-  on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text, Button, Input, Select, Link } = $.ui.resolve(e)
     const s = (await read($, status)) ?? EMPTY_STATUS
     const list = (await read($, chatsAtom)) ?? []
     const modelList = (await read($, models)) ?? []
-    const currentId = await read($, currentIdAtom)
-    const detail = await read($, currentAtom)
+    const t = (await read($, token)) ?? ''
     const draft = (await read($, draftAtom)) ?? ''
     const model = (await read($, modelAtom)) ?? ''
     const keyDraft = (await read($, keyDraftAtom)) ?? ''
+    const currentId = await read($, currentIdAtom)
 
-    const t = await read($, token)
-    const dotColor = s.routerUp ? (s.uiOk ? 'success' : 'warning') : 'error'
+    const { color: dotColor, parts } = statusLine(s)
+    const href = t
+      ? `${CHAT}/#token=${encodeURIComponent(t)}`
+      : `${CHAT}/`
 
-    const header = (
+    const recent = list.slice(0, BAND_CHATS)
+    const canSend =
+      s.hasKey && model.length > 0 && draft.trim().length > 0
+
+    const rows: unknown[] = []
+
+    rows.push(
       <Box key="header" flexDirection="row" gap={1}>
         <Text color={dotColor}>●</Text>
         <Text bold>ccr-route</Text>
-        <Text dimColor>
-          {s.routerUp ? 'router up' : 'router down'}
-          {s.uiOk && s.hasKey ? ` · ${s.models} models` : ''}
-          {s.total > 0 ? ` · ${s.total} chat${s.total === 1 ? '' : 's'}` : ''}
-          {s.busy > 0 ? ` · ${s.busy} replying` : ''}
-        </Text>
-        <Link href={`${CHAT}/${t ? `#token=${encodeURIComponent(t)}` : ''}`} label="browser" />
-      </Box>
+        <Text dimColor>· {parts.join(' · ')}</Text>
+        {s.error && (
+          <Text color="warning">· {s.error}</Text>
+        )}
+        <Link key="browser" href={href} label="browser" />
+        <Button
+          key="pane"
+          plain
+          onPress={() => $.ui.open({ id: PANE, title: 'ccr-route', focus: true })}
+        >
+          <Text color="suggestion">[open pane]</Text>
+        </Button>
+        <Button
+          key="hide"
+          plain
+          onPress={() => update($, isHiddenAtom, () => true)}
+        >
+          <Text dimColor>[hide]</Text>
+        </Button>
+      </Box>,
     )
 
-    const error = s.error ? (
-      <Text key="err" color="warning">
-        {s.error}
-      </Text>
-    ) : null
-
-    const keyForm =
-      s.uiOk && !s.hasKey ? (
-        <Box key="keyform" flexDirection="column" gap={1}>
-          <Text dimColor>Paste the CCR client key, then save.</Text>
+    if (s.uiOk && !s.hasKey) {
+      rows.push(
+        <Box key="keyform" flexDirection="row" gap={1}>
+          <Text dimColor>CCR key:</Text>
           <Input
             key="keyinput"
             placeholder="ccr-…"
@@ -486,164 +454,162 @@ export const register: Register = on => {
             onInput={v => update($, keyDraftAtom, () => v)}
             onSubmit={() => saveKey($)}
           />
-          <Button key="keysave" variant="primary" onPress={() => saveKey($)}>
-            Save key
+          <Button
+            key="savekey"
+            variant="primary"
+            onPress={() => saveKey($)}
+          >
+            Save
           </Button>
-        </Box>
-      ) : null
+        </Box>,
+      )
+    }
 
-    const chatRows = list.slice(0, 20).map(c => {
+    for (const c of recent) {
       const selected = c.id === currentId
-      return (
+      rows.push(
         <Button
           key={`chat:${c.id}`}
           plain
           onPress={() => openChat($, c.id)}
         >
           <Box flexDirection="row" gap={1}>
-            <Text color={c.busy ? 'claude' : undefined}>
-              {selected ? '›' : ' '}
+            <Text color={c.busy ? 'claude' : 'subtle'}>
+              {c.busy ? '●' : selected ? '›' : '○'}
             </Text>
-            <Text color={c.busy ? 'claude' : undefined} bold={selected}>
+            <Text
+              color={c.busy ? 'claude' : undefined}
+              bold={selected}
+            >
               {c.title || 'Untitled'}
             </Text>
             <Text dimColor>· {c.model}</Text>
             {c.busy && <Text color="claude">· replying</Text>}
           </Box>
-        </Button>
-      )
-    })
-
-    const chatList = (
-      <Box key="chats" flexDirection="column" gap={0}>
-        <Box flexDirection="row" gap={1}>
-          <Text bold>Chats</Text>
-          <Button key="newchat" plain onPress={() => openChat($, null)}>
-            <Text color="suggestion">[new]</Text>
-          </Button>
-        </Box>
-        {chatRows.length === 0 && <Text dimColor>No chats yet.</Text>}
-        {chatRows}
-      </Box>
-    )
-
-    const rows = Math.max(3, (e.viewport?.rows ?? 24) - 16)
-    let thread: unknown = null
-    if (currentId) {
-      if (!detail) {
-        thread = (
-          <Text key="loading" dimColor>
-            Loading…
-          </Text>
-        )
-      } else {
-        const tail = detail.messages.slice(-rows)
-        const pieces: unknown[] = tail.map((m, i) => (
-          <Box key={`m:${i}`} flexDirection="column">
-            <Text
-              bold
-              color={
-                m.role === 'error'
-                  ? 'error'
-                  : m.role === 'user'
-                    ? 'success'
-                    : 'claude'
-              }
-            >
-              {m.role === 'user' ? 'You' : m.author}
-              {m.model ? ` · ${m.model}` : ''}
-            </Text>
-            <Text>{m.content}</Text>
-            {m.note && <Text dimColor>{m.note}</Text>}
-          </Box>
-        ))
-        if (detail.busy) {
-          pieces.push(
-            <Box key="partial" flexDirection="column">
-              <Text bold color="claude">
-                {detail.model}
-              </Text>
-              <Text>{detail.partial || 'Thinking…'}</Text>
-            </Box>,
-          )
-        }
-        thread = (
-          <Box key="thread" flexDirection="column" gap={1}>
-            <Box flexDirection="row" gap={1}>
-              <Text bold>{detail.title || 'Untitled'}</Text>
-              <Text dimColor>· {detail.model}</Text>
-            </Box>
-            {pieces as never}
-          </Box>
-        )
-      }
-    } else {
-      thread = (
-        <Text key="hint" dimColor>
-          Pick a chat, or start a new one below.
-        </Text>
+        </Button>,
       )
     }
 
-    const canSend =
-      s.hasKey && !!model && draft.trim().length > 0 && !detail?.busy
-    const modelOptions = modelList.map(m => ({ label: m, value: m }))
-
-    const composer =
-      s.hasKey && modelOptions.length > 0 ? (
-        <Box key="composer" flexDirection="column" gap={1}>
-          <Select
-            key="modelpick"
-            label="Model"
-            options={modelOptions}
-            value={model || modelOptions[0]?.value}
-            onSelect={v => update($, modelAtom, () => v)}
-          />
+    if (s.hasKey) {
+      const modelOptions = modelList.map(m => ({ label: m, value: m }))
+      rows.push(
+        <Box key="composer" flexDirection="row" gap={1}>
+          {modelOptions.length > 0 && (
+            <Select
+              key="modelpick"
+              options={modelOptions}
+              value={model || modelOptions[0]?.value}
+              onSelect={v => update($, modelAtom, () => v)}
+            />
+          )}
           <Input
             key="draft"
-            placeholder="Message a model"
+            placeholder={
+              currentId
+                ? 'Reply to this chat (opens pane on send)…'
+                : 'Message a model — starts a new chat…'
+            }
             value={draft}
-            rows={4}
+            rows={1}
             submitLabel="send"
             onInput={v => update($, draftAtom, () => v)}
-            onSubmit={() => send($)}
+            onSubmit={() => send($, true)}
           />
-          <Box flexDirection="row" gap={1}>
-            <Button
-              key="send"
-              variant="primary"
-              onPress={() => send($)}
-              dimColor={!canSend}
-            >
-              Send
+          <Button
+            key="send"
+            variant="primary"
+            onPress={() => send($, true)}
+            dimColor={!canSend}
+          >
+            Send
+          </Button>
+          <Button
+            key="new"
+            plain
+            onPress={() => openChat($, null, false)}
+          >
+            <Text dimColor>[new]</Text>
+          </Button>
+          {currentId && (
+            <Button key="stop" plain onPress={() => stopCurrent($)}>
+              <Text color="warning">[stop]</Text>
             </Button>
-            {detail?.busy && (
-              <Button key="stop" onPress={() => stopCurrent($)}>
-                Stop
-              </Button>
-            )}
-            {currentId && (
-              <Button key="close" onPress={() => openChat($, null)}>
-                Close chat
-              </Button>
-            )}
-            {s.hasKey && (
-              <Button key="forget" onPress={() => forgetKey($)}>
-                Forget key
-              </Button>
-            )}
-          </Box>
-        </Box>
-      ) : null
+          )}
+          <Button key="forget" plain onPress={() => forgetKey($)}>
+            <Text dimColor>[forget key]</Text>
+          </Button>
+        </Box>,
+      )
+    }
+
+    return <Box flexDirection="column">{rows as never}</Box>
+  })
+
+  on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
+    const { Box, Text, Button } = $.ui.resolve(e)
+    const s = (await read($, status)) ?? EMPTY_STATUS
+    const detail = await read($, currentAtom)
+    const currentId = await read($, currentIdAtom)
+    const { color: dotColor, parts } = statusLine(s)
+
+    const rows = Math.max(3, (e.viewport?.rows ?? 24) - 6)
 
     return (
       <Box flexDirection="column" gap={1}>
-        {header}
-        {error}
-        {keyForm}
-        {chatList}
-        {thread as never}
-        {composer}
+        <Box flexDirection="row" gap={1}>
+          <Text color={dotColor}>●</Text>
+          <Text bold>ccr-route</Text>
+          <Text dimColor>· {parts.join(' · ')}</Text>
+        </Box>
+        {currentId && detail ? (
+          <Box flexDirection="column" gap={1}>
+            <Box flexDirection="row" gap={1}>
+              <Text bold>{detail.title || 'Untitled'}</Text>
+              <Text dimColor>· {detail.model}</Text>
+              <Button key="back" plain onPress={() => openChat($, null, false)}>
+                <Text color="suggestion">[back]</Text>
+              </Button>
+              {detail.busy && (
+                <Button key="stop" plain onPress={() => stopCurrent($)}>
+                  <Text color="warning">[stop]</Text>
+                </Button>
+              )}
+            </Box>
+            {detail.messages.slice(-rows).map((m, i) => (
+              <Box key={`m:${i}`} flexDirection="column">
+                <Text
+                  bold
+                  color={
+                    m.role === 'error'
+                      ? 'error'
+                      : m.role === 'user'
+                        ? 'success'
+                        : 'claude'
+                  }
+                >
+                  {m.role === 'user' ? 'You' : m.author}
+                  {m.model ? ` · ${m.model}` : ''}
+                </Text>
+                <Text>{m.content}</Text>
+                {m.note && <Text dimColor>{m.note}</Text>}
+              </Box>
+            ))}
+            {detail.busy && (
+              <Box flexDirection="column">
+                <Text bold color="claude">
+                  {detail.model}
+                </Text>
+                <Text>{detail.partial || 'Thinking…'}</Text>
+              </Box>
+            )}
+          </Box>
+        ) : currentId ? (
+          <Text dimColor>Loading…</Text>
+        ) : (
+          <Text dimColor>
+            Pick a chat from the bar above the prompt, or type to start a new one.
+          </Text>
+        )}
       </Box>
     )
   })

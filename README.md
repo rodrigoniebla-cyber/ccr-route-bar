@@ -4,8 +4,12 @@ A Claude Code mod that surfaces [ccr-route](https://github.com/rodrigoniebla-cyb
 
 ## What it does
 
-- **A compact cell beside the prompt** (right gutter on the desktop app). Shows a connection dot, how many models the router has, how many chats are open, and how many are replying right now. Degrades gracefully as the gutter gets narrow.
-- **A full chat pane in the app** (open with `/ccr-chat`, closed with the normal pane keys). Shows the router status, the client-key form when no key is saved, the list of chats with live reply indicators, the selected chat's messages, and a composer with a model picker. Send, stop, and forget-key all work from the pane; the browser link is still there when you want the full page.
+- **A rich card above the prompt** (like Token Optimizer's band). Shows:
+  - a status row — connection dot, `router up` / `router down`, models count, chat count, how many are replying right now, with inline `browser`, `[open pane]`, and `[hide]` controls;
+  - a key-form row when the CCR client key is not saved yet;
+  - the last four chats, each click-to-open with a live reply indicator;
+  - an inline composer — model picker, one-line input, `Send`, `[new]`, `[stop]`, `[forget key]`. Sending opens the chat pane to read the reply.
+- **A full chat pane** behind the card, opened with `/ccr-chat` or the `[open pane]` button. Shows the selected chat's messages in full, with back/stop controls and live updates while a reply streams.
 
 ## Requirements
 
