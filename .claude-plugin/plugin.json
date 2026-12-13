@@ -1,6 +1,6 @@
 {
   "name": "ccr-route-bar",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "A rich card above the prompt for the ccr-route router — status, shared chats with live reply indicators, model picker, and an inline composer. Open the full pane with /ccr-chat.",
   "author": { "name": "rodrigoniebla" },
   "homepage": "https://github.com/rodrigoniebla-cyber/ccr-route-bar",

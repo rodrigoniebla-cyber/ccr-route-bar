@@ -365,14 +365,17 @@ async function openChat(
   if (id) void poll($)
 }
 
-function statusLine(s: Status): { color: string; parts: string[] } {
-  const color = s.routerUp ? (s.uiOk ? 'success' : 'warning') : 'error'
-  const parts: string[] = []
-  parts.push(s.routerUp ? 'router up' : 'router down')
-  if (s.uiOk && s.hasKey) parts.push(`${s.models} models`)
-  if (s.total > 0) parts.push(`${s.total} chat${s.total === 1 ? '' : 's'}`)
-  if (s.busy > 0) parts.push(`${s.busy} replying`)
-  return { color, parts }
+function dotFor(s: Status): string {
+  return s.routerUp ? (s.uiOk ? 'success' : 'warning') : 'error'
+}
+
+function headline(s: Status): string {
+  if (!s.routerUp) return 'router down'
+  if (!s.uiOk) return 'chat server unreachable'
+  if (!s.hasKey) return 'add your CCR key below to start'
+  if (s.busy > 0) return `${s.busy} replying`
+  if (s.total > 0) return 'ready'
+  return 'ready · no chats yet'
 }
 
 export const register: Register = on => {
@@ -404,145 +407,179 @@ export const register: Register = on => {
     const keyDraft = (await read($, keyDraftAtom)) ?? ''
     const currentId = await read($, currentIdAtom)
 
-    const { color: dotColor, parts } = statusLine(s)
-    const href = t
-      ? `${CHAT}/#token=${encodeURIComponent(t)}`
-      : `${CHAT}/`
-
+    const dotColor = dotFor(s)
+    const line = headline(s)
+    const href = t ? `${CHAT}/#token=${encodeURIComponent(t)}` : `${CHAT}/`
     const recent = list.slice(0, BAND_CHATS)
-    const canSend =
-      s.hasKey && model.length > 0 && draft.trim().length > 0
+    const canSend = s.hasKey && model.length > 0 && draft.trim().length > 0
 
-    const rows: unknown[] = []
-
-    rows.push(
-      <Box key="header" flexDirection="row" gap={1}>
-        <Text color={dotColor}>●</Text>
-        <Text bold>ccr-route</Text>
-        <Text dimColor>· {parts.join(' · ')}</Text>
-        {s.error && (
-          <Text color="warning">· {s.error}</Text>
-        )}
-        <Link key="browser" href={href} label="browser" />
-        <Button
-          key="pane"
-          plain
-          onPress={() => $.ui.open({ id: PANE, title: 'ccr-route', focus: true })}
-        >
-          <Text color="suggestion">[open pane]</Text>
-        </Button>
-        <Button
-          key="hide"
-          plain
-          onPress={() => update($, isHiddenAtom, () => true)}
-        >
-          <Text dimColor>[hide]</Text>
-        </Button>
-      </Box>,
-    )
-
-    if (s.uiOk && !s.hasKey) {
-      rows.push(
-        <Box key="keyform" flexDirection="row" gap={1}>
-          <Text dimColor>CCR key:</Text>
-          <Input
-            key="keyinput"
-            placeholder="ccr-…"
-            value={keyDraft}
-            rows={1}
-            submitLabel="save"
-            onInput={v => update($, keyDraftAtom, () => v)}
-            onSubmit={() => saveKey($)}
-          />
-          <Button
-            key="savekey"
-            variant="primary"
-            onPress={() => saveKey($)}
-          >
-            Save
-          </Button>
-        </Box>,
-      )
-    }
-
-    for (const c of recent) {
-      const selected = c.id === currentId
-      rows.push(
-        <Button
-          key={`chat:${c.id}`}
-          plain
-          onPress={() => openChat($, c.id)}
-        >
-          <Box flexDirection="row" gap={1}>
-            <Text color={c.busy ? 'claude' : 'subtle'}>
-              {c.busy ? '●' : selected ? '›' : '○'}
-            </Text>
-            <Text
-              color={c.busy ? 'claude' : undefined}
-              bold={selected}
-            >
-              {c.title || 'Untitled'}
-            </Text>
-            <Text dimColor>· {c.model}</Text>
-            {c.busy && <Text color="claude">· replying</Text>}
-          </Box>
-        </Button>,
-      )
-    }
-
-    if (s.hasKey) {
-      const modelOptions = modelList.map(m => ({ label: m, value: m }))
-      rows.push(
-        <Box key="composer" flexDirection="row" gap={1}>
-          {modelOptions.length > 0 && (
-            <Select
-              key="modelpick"
-              options={modelOptions}
-              value={model || modelOptions[0]?.value}
-              onSelect={v => update($, modelAtom, () => v)}
-            />
+    return (
+      <Box
+        flexDirection="column"
+        gap={1}
+        borderStyle="round"
+        borderColor="subtle"
+        paddingX={1}
+      >
+        <Box flexDirection="row" gap={1}>
+          <Text color={dotColor}>●</Text>
+          <Text bold>ccr-route</Text>
+          <Text dimColor>· {line}</Text>
+          {s.error && s.error !== line && (
+            <Text color="warning">· {s.error}</Text>
           )}
-          <Input
-            key="draft"
-            placeholder={
-              currentId
-                ? 'Reply to this chat (opens pane on send)…'
-                : 'Message a model — starts a new chat…'
-            }
-            value={draft}
-            rows={1}
-            submitLabel="send"
-            onInput={v => update($, draftAtom, () => v)}
-            onSubmit={() => send($, true)}
-          />
+          <Box flexGrow={1} />
+          <Link href={href} label="open in browser ↗" />
           <Button
-            key="send"
-            variant="primary"
-            onPress={() => send($, true)}
-            dimColor={!canSend}
-          >
-            Send
-          </Button>
-          <Button
-            key="new"
             plain
-            onPress={() => openChat($, null, false)}
+            onPress={() =>
+              $.ui.open({ id: PANE, title: 'ccr-route', focus: true })
+            }
           >
-            <Text dimColor>[new]</Text>
+            <Text color="suggestion">open pane</Text>
           </Button>
-          {currentId && (
-            <Button key="stop" plain onPress={() => stopCurrent($)}>
-              <Text color="warning">[stop]</Text>
-            </Button>
-          )}
-          <Button key="forget" plain onPress={() => forgetKey($)}>
-            <Text dimColor>[forget key]</Text>
+          <Button plain onPress={() => update($, isHiddenAtom, () => true)}>
+            <Text dimColor>hide</Text>
           </Button>
-        </Box>,
-      )
-    }
+        </Box>
 
-    return <Box flexDirection="column">{rows as never}</Box>
+        <Box flexDirection="row" gap={2}>
+          <Box flexDirection="row" gap={1}>
+            <Text color={s.routerUp ? 'success' : 'error'}>●</Text>
+            <Text dimColor>router</Text>
+          </Box>
+          <Box flexDirection="row" gap={1}>
+            <Text color={s.hasKey ? 'success' : 'warning'}>
+              {s.hasKey ? '●' : '○'}
+            </Text>
+            <Text dimColor>key</Text>
+          </Box>
+          {s.hasKey && (
+            <Box flexDirection="row" gap={1}>
+              <Text color="suggestion">◆</Text>
+              <Text dimColor>
+                {s.models} {s.models === 1 ? 'model' : 'models'}
+              </Text>
+            </Box>
+          )}
+          <Box flexDirection="row" gap={1}>
+            <Text color="subtle">■</Text>
+            <Text dimColor>
+              {s.total} {s.total === 1 ? 'chat' : 'chats'}
+            </Text>
+          </Box>
+          {s.busy > 0 && (
+            <Box flexDirection="row" gap={1}>
+              <Text color="claude">●</Text>
+              <Text color="claude">{s.busy} replying</Text>
+            </Box>
+          )}
+        </Box>
+
+        {s.uiOk && !s.hasKey && (
+          <Box flexDirection="row" gap={1}>
+            <Text dimColor>ccr key</Text>
+            <Input
+              key="keyinput"
+              placeholder="paste your CCR key…"
+              value={keyDraft}
+              rows={1}
+              onInput={v => update($, keyDraftAtom, () => v)}
+              onSubmit={() => saveKey($)}
+            />
+            <Button variant="primary" onPress={() => saveKey($)}>
+              Save
+            </Button>
+          </Box>
+        )}
+
+        {recent.length > 0 && (
+          <Box flexDirection="column">
+            {recent.map(c => {
+              const selected = c.id === currentId
+              return (
+                <Button
+                  key={`chat:${c.id}`}
+                  plain
+                  onPress={() => openChat($, c.id)}
+                >
+                  <Box flexDirection="row" gap={1}>
+                    <Text
+                      color={
+                        c.busy
+                          ? 'claude'
+                          : selected
+                            ? 'suggestion'
+                            : 'subtle'
+                      }
+                    >
+                      {c.busy ? '●' : selected ? '›' : '○'}
+                    </Text>
+                    <Text
+                      color={c.busy ? 'claude' : undefined}
+                      bold={selected}
+                    >
+                      {c.title || 'Untitled'}
+                    </Text>
+                    <Box flexGrow={1} />
+                    <Text dimColor>{c.model}</Text>
+                    {c.busy && <Text color="claude"> · replying</Text>}
+                  </Box>
+                </Button>
+              )
+            })}
+          </Box>
+        )}
+
+        {s.hasKey && (
+          <Box flexDirection="column" gap={1}>
+            <Box flexDirection="row" gap={1}>
+              {modelList.length > 0 && (
+                <Select
+                  key="modelpick"
+                  options={modelList.map(m => ({ label: m, value: m }))}
+                  value={model || modelList[0]}
+                  onSelect={v => update($, modelAtom, () => v)}
+                />
+              )}
+              <Input
+                key="draft"
+                placeholder={
+                  currentId
+                    ? 'reply to this chat…'
+                    : 'message a model — starts a new chat'
+                }
+                value={draft}
+                rows={1}
+                onInput={v => update($, draftAtom, () => v)}
+                onSubmit={() => send($, true)}
+              />
+              <Button
+                variant="primary"
+                onPress={() => send($, true)}
+                dimColor={!canSend}
+              >
+                Send
+              </Button>
+            </Box>
+            <Box flexDirection="row" gap={2}>
+              <Button plain onPress={() => openChat($, null, false)}>
+                <Text color="suggestion">+ new chat</Text>
+              </Button>
+              {currentId && (
+                <Button plain onPress={() => stopCurrent($)}>
+                  <Text color="warning">stop reply</Text>
+                </Button>
+              )}
+              <Box flexGrow={1} />
+              <Button plain onPress={() => forgetKey($)}>
+                <Text dimColor>forget key</Text>
+              </Button>
+            </Box>
+          </Box>
+        )}
+      </Box>
+    )
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
@@ -550,7 +587,8 @@ export const register: Register = on => {
     const s = (await read($, status)) ?? EMPTY_STATUS
     const detail = await read($, currentAtom)
     const currentId = await read($, currentIdAtom)
-    const { color: dotColor, parts } = statusLine(s)
+    const dotColor = dotFor(s)
+    const line = headline(s)
 
     const rows = Math.max(3, (e.viewport?.rows ?? 24) - 6)
 
@@ -559,7 +597,7 @@ export const register: Register = on => {
         <Box flexDirection="row" gap={1}>
           <Text color={dotColor}>●</Text>
           <Text bold>ccr-route</Text>
-          <Text dimColor>· {parts.join(' · ')}</Text>
+          <Text dimColor>· {line}</Text>
         </Box>
         {currentId && detail ? (
           <Box flexDirection="column" gap={1}>
